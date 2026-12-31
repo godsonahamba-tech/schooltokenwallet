@@ -1,0 +1,292 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Local school token wallet API
+Globals:
+  Function:
+    Runtime: java21
+    MemorySize: 512
+    Timeout: 15
+    Environment:
+      Variables:
+        DYNAMODB_ENDPOINT: http://dynamodb:8000
+        JWT_SECRET: "ThisisTheJWTSecretandIdontThinkIknowWhatThisIsSayingAtall"
+Resources:
+  # 1. Explicit API Gateway Definition
+  JwtAuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.auth.JwtAuthorizerHandler::handleRequest
+
+  WalletApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: v1
+      Auth:
+        Authorizers:
+          JwtTokenAuthorizer:
+            FunctionArn: !GetAtt JwtAuthorizerFunction.Arn
+            Identity:
+              Header: Authorization
+              ReauthorizeEvery: 0
+
+  # 2. Public Endpoint (Overrides DefaultAuthorizer with NONE)
+  LoginFunction:
+     Type: AWS::Serverless::Function
+     Properties:
+       CodeUri: .
+       Handler: org.stw.api.auth.LoginHandler::handleRequest
+       Events:
+         Login:
+           Type: Api
+           Properties:
+             Path: /auth/login
+             Method: POST
+             Auth:
+               Authorizer: NONE
+
+  VerifyCodeFunction:
+     Type: AWS::Serverless::Function
+     Properties:
+       CodeUri: .
+       Handler: org.stw.api.auth.VerifyCodeHandler::handleRequest
+       Events:
+         VerifyCode:
+           Type: Api
+           Properties:
+             Path: /auth/verify
+             Method: POST
+             Auth:
+               Authorizer: NONE
+
+  GetActivateUserFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.user.auth.APIActivateUser::handleRequest
+      Events:
+        GetActivateUser:
+          Type: Api
+          Properties:
+            Path: /activate
+            Method: GET
+            RequestParameters:
+              - method.request.querystring.registrationNumber:
+                  Required: true
+              - method.request.querystring.activationCode:
+                  Required: true
+            Auth:
+              Authorizer: NONE
+
+  UpdatePasswordFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.user.auth.APISetPassword::handleRequest
+      Events:
+        UpdatePassword:
+          Type: Api
+          Properties:
+            Path: /updatepassword
+            Method: PUT
+            Auth:
+              Authorizer: NONE
+
+  # 3. Protected Endpoint (Inherits JwtTokenAuthorizer automatically)
+  GetUserFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.user.APIGetUser::handleRequest
+      Events:
+        GetUser:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /user
+            Method: GET
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  GetAuthenticationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.user.auth.APIGetAuthentication::handleRequest
+      Events:
+        GetAuthentication:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/authentications
+            Method: GET
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  TransferFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.transaction.APITransfer::handleRequest
+      Events:
+        Transfer:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /transfer
+            Method: POST
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  GetTransactionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.transaction.APIGetTransaction::handleRequest
+      Events:
+        GetTransaction:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /transaction
+            Method: GET
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  GetTransactionDetailsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.transaction.APIGetTransactionDetails::handleRequest
+      Events:
+        GetTransactionDetails:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /transactiondetails
+            Method: GET
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+
+  # 4. Protected Endpoint For Admin (Inherits JwtTokenAuthorizer automatically)
+  CreateUserFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.user.APICreateUser::handleRequest
+      Events:
+        CreateUser:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/users
+            Method: POST
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  UpdateUserFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.user.APIUpdateUser::handleRequest
+      Events:
+        UpdateUser:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/users
+            Method: PUT
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  GetUsersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.user.APIGetAllUsers::handleRequest
+      Events:
+        GetUsers:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/users
+            Method: GET
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  UpdateAuthenticationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.user.auth.APIUpdateAuthentication::handleRequest
+      Events:
+        UpdateAuthentication:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/authentications
+            Method: PUT
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  TopupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.transaction.APITopup::handleRequest
+      Events:
+        Topup:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/topup
+            Method: POST
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  WithdrawFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.transaction.APIWithdraw::handleRequest
+      Events:
+        Withdraw:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/withdraw
+            Method: POST
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  GetInProgressFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.inprogress.APIGetInProgress::handleRequest
+      Events:
+        GetInProgress:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/inprogress
+            Method: GET
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
+  DeleteInProgressFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: org.stw.api.inprogress.APIDeleteInProgress::handleRequest
+      Events:
+        DeleteInProgress:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WalletApi
+            Path: /admin/inprogress
+            Method: DELETE
+            Auth:
+              Authorizer: JwtTokenAuthorizer
+
