@@ -110,7 +110,7 @@ Resources:
               Header: Authorization
               ReauthorizeEvery: 0
 
-  # 2. Public Endpoint (Overrides DefaultAuthorizer with NONE)
+  # 2. Public endpoints on the implicit API
   LoginFunction:
      Type: AWS::Serverless::Function
      Properties:
@@ -127,8 +127,6 @@ Resources:
            Properties:
              Path: /auth/login
              Method: POST
-             Auth:
-               Authorizer: NONE
 
   VerifyCodeFunction:
      Type: AWS::Serverless::Function
@@ -146,8 +144,6 @@ Resources:
            Properties:
              Path: /auth/verify
              Method: POST
-             Auth:
-               Authorizer: NONE
 
   GetActivateUserFunction:
     Type: AWS::Serverless::Function
@@ -170,8 +166,6 @@ Resources:
                   Required: true
               - method.request.querystring.activationCode:
                   Required: true
-            Auth:
-              Authorizer: NONE
 
   UpdatePasswordFunction:
     Type: AWS::Serverless::Function
@@ -187,8 +181,6 @@ Resources:
           Properties:
             Path: /updatepassword
             Method: PUT
-            Auth:
-              Authorizer: NONE
 
   # 3. Protected Endpoint (Inherits JwtTokenAuthorizer automatically)
   GetUserFunction:
