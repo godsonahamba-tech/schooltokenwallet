@@ -1,6 +1,17 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Local school token wallet API
+Description: School token wallet API
+Parameters:
+  LocalDynamoDbEndpoint:
+    Type: String
+    Description: Optional DynamoDB Local endpoint override for SAM local runs.
+    Default: ''
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    Description: JWT signing secret. Leave blank only for SAM local development.
+    Default: ''
+    AllowedPattern: '^([a-fA-F0-9]{64})?$'
 Globals:
   Function:
     Runtime: java21
@@ -8,9 +19,78 @@ Globals:
     Timeout: 15
     Environment:
       Variables:
-        DYNAMODB_ENDPOINT: http://dynamodb:8000
-        JWT_SECRET: "ThisisTheJWTSecretandIdontThinkIknowWhatThisIsSayingAtall"
+        JWT_SECRET: !Ref JwtSecret
+        DYNAMODB_ENDPOINT: !Ref LocalDynamoDbEndpoint
+        DYNAMODB_USERS_TABLE: !Ref UsersTable
+        DYNAMODB_AUTHENTICATIONS_TABLE: !Ref AuthenticationsTable
+        DYNAMODB_TRANSACTIONS_TABLE: !Ref TransactionsTable
+        DYNAMODB_TRANSACTION_DETAILS_TABLE: !Ref TransactionDetailsTable
+        DYNAMODB_IN_PROGRESS_TABLE: !Ref InProgressTable
 Resources:
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-users'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: registrationNumber
+          AttributeType: S
+      KeySchema:
+        - AttributeName: registrationNumber
+          KeyType: HASH
+
+  AuthenticationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-authentications'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: registrationNumber
+          AttributeType: S
+      KeySchema:
+        - AttributeName: registrationNumber
+          KeyType: HASH
+
+  TransactionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-transactions'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: transactionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: transactionId
+          KeyType: HASH
+
+  TransactionDetailsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-transaction-details'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: walletId
+          AttributeType: S
+        - AttributeName: transactionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: walletId
+          KeyType: HASH
+        - AttributeName: transactionId
+          KeyType: RANGE
+
+  InProgressTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-in-progress'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: walletId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: walletId
+          KeyType: HASH
+
   # 1. Explicit API Gateway Definition
   JwtAuthorizerFunction:
     Type: AWS::Serverless::Function
@@ -36,6 +116,11 @@ Resources:
      Properties:
        CodeUri: .
        Handler: org.stw.api.auth.LoginHandler::handleRequest
+       Policies:
+         - DynamoDBCrudPolicy:
+             TableName: !Ref UsersTable
+         - DynamoDBCrudPolicy:
+             TableName: !Ref AuthenticationsTable
        Events:
          Login:
            Type: Api
@@ -50,6 +135,11 @@ Resources:
      Properties:
        CodeUri: .
        Handler: org.stw.api.auth.VerifyCodeHandler::handleRequest
+       Policies:
+         - DynamoDBCrudPolicy:
+             TableName: !Ref UsersTable
+         - DynamoDBCrudPolicy:
+             TableName: !Ref AuthenticationsTable
        Events:
          VerifyCode:
            Type: Api
@@ -64,6 +154,11 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.user.auth.APIActivateUser::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthenticationsTable
       Events:
         GetActivateUser:
           Type: Api
@@ -83,6 +178,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.user.auth.APISetPassword::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
       Events:
         UpdatePassword:
           Type: Api
@@ -98,6 +196,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.user.APIGetUser::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
       Events:
         GetUser:
           Type: Api
@@ -113,6 +214,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.user.auth.APIGetAuthentication::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthenticationsTable
       Events:
         GetAuthentication:
           Type: Api
@@ -128,6 +232,15 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.transaction.APITransfer::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TransactionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TransactionDetailsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InProgressTable
       Events:
         Transfer:
           Type: Api
@@ -143,6 +256,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.transaction.APIGetTransaction::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TransactionsTable
       Events:
         GetTransaction:
           Type: Api
@@ -158,6 +274,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.transaction.APIGetTransactionDetails::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TransactionDetailsTable
       Events:
         GetTransactionDetails:
           Type: Api
@@ -175,6 +294,11 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.user.APICreateUser::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthenticationsTable
       Events:
         CreateUser:
           Type: Api
@@ -190,6 +314,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.user.APIUpdateUser::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
       Events:
         UpdateUser:
           Type: Api
@@ -205,6 +332,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.user.APIGetAllUsers::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
       Events:
         GetUsers:
           Type: Api
@@ -220,6 +350,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.user.auth.APIUpdateAuthentication::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AuthenticationsTable
       Events:
         UpdateAuthentication:
           Type: Api
@@ -235,6 +368,15 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.transaction.APITopup::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TransactionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TransactionDetailsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InProgressTable
       Events:
         Topup:
           Type: Api
@@ -250,6 +392,15 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.transaction.APIWithdraw::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TransactionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TransactionDetailsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InProgressTable
       Events:
         Withdraw:
           Type: Api
@@ -265,6 +416,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.inprogress.APIGetInProgress::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InProgressTable
       Events:
         GetInProgress:
           Type: Api
@@ -280,6 +434,9 @@ Resources:
     Properties:
       CodeUri: .
       Handler: org.stw.api.inprogress.APIDeleteInProgress::handleRequest
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InProgressTable
       Events:
         DeleteInProgress:
           Type: Api
