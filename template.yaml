@@ -350,11 +350,11 @@ Resources:
         UpdateAuthentication:
           Type: Api
           Properties:
-            RestApiId: !Ref WalletApi
+            #RestApiId: !Ref WalletApi
             Path: /admin/authentications
             Method: PUT
-            Auth:
-              Authorizer: JwtTokenAuthorizer
+            #Auth:
+              #Authorizer: JwtTokenAuthorizer
 
   TopupFunction:
     Type: AWS::Serverless::Function
