@@ -5,10 +5,6 @@ on:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
-      branch:
-        description: 'Branch to build/deploy'
-        required: true
-        default: 'main'
       aws-region:
         description: 'AWS region for deployment'
         required: true
@@ -16,7 +12,7 @@ on:
       stack-name:
         description: 'CloudFormation stack name'
         required: true
-        default: 'schooltokenwallet'
+        default: 'schooltokenwallet-dev'
 
 jobs:
   test:
@@ -24,8 +20,6 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.branch || github.ref }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -38,14 +32,16 @@ jobs:
         run: mvn -B verify
 
   deploy:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: aws-dev
+    permissions:
+      contents: read
+      id-token: write
     needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.branch }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -57,25 +53,37 @@ jobs:
       - name: Build and verify (pre-deploy)
         run: mvn -B verify
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v3
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ github.event.inputs.aws-region }}
-
-      - name: Install AWS SAM CLI
-        run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install aws-sam-cli
+      - name: Set up AWS SAM CLI
+        uses: aws-actions/setup-sam@v2
 
       - name: SAM build
-        run: sam build --cached
+        run: sam build
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ inputs.aws-region }}
 
       - name: SAM deploy
+        env:
+          AWS_REGION: ${{ inputs.aws-region }}
+          STACK_NAME: ${{ inputs.stack-name }}
+          ARTIFACT_BUCKET: ${{ vars.AWS_SAM_ARTIFACT_BUCKET }}
+          CLOUDFORMATION_ROLE_ARN: ${{ vars.AWS_CLOUDFORMATION_ROLE_ARN }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
         run: |
+          if [[ ! "$JWT_SECRET" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo "::error::Set the aws-dev JWT_SECRET secret to 64 hexadecimal characters."
+            exit 1
+          fi
+
           sam deploy \
+            --region "$AWS_REGION" \
+            --stack-name "$STACK_NAME" \
+            --s3-bucket "$ARTIFACT_BUCKET" \
+            --role-arn "$CLOUDFORMATION_ROLE_ARN" \
+            --parameter-overrides "JwtSecret=$JWT_SECRET" \
             --no-confirm-changeset \
             --no-fail-on-empty-changeset \
-            --stack-name ${{ github.event.inputs.stack-name }} \
             --capabilities CAPABILITY_IAM

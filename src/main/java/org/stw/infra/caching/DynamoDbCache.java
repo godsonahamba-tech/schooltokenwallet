@@ -1,6 +1,7 @@
 package org.stw.infra.caching;
 
 import org.stw.interfaces.caching.DbCache;
+import org.stw.models.Constants.DynamoTables;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.enhanced.dynamodb.*;
@@ -8,6 +9,7 @@ import software.amazon.awssdk.enhanced.dynamodb.model.PutItemEnhancedRequest;
 import software.amazon.awssdk.enhanced.dynamodb.model.QueryConditional;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.ResourceNotFoundException;
 
@@ -17,23 +19,46 @@ import java.util.Map;
 
 public class DynamoDbCache implements DbCache {
 
-    private DynamoDbClient ddb = DynamoDbClient.builder()
-            .endpointOverride(URI.create(System.getenv("DYNAMODB_ENDPOINT")))
-            .region(Region.US_EAST_1)
-            .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("local", "local")))
-            .build();
+    private static final Map<String, String> TABLE_VARIABLES = Map.of(
+            DynamoTables.Users, "DYNAMODB_USERS_TABLE",
+            DynamoTables.Authentications, "DYNAMODB_AUTHENTICATIONS_TABLE",
+            DynamoTables.Transactions, "DYNAMODB_TRANSACTIONS_TABLE",
+            DynamoTables.TransactionDetails, "DYNAMODB_TRANSACTION_DETAILS_TABLE",
+            DynamoTables.InProgress, "DYNAMODB_IN_PROGRESS_TABLE"
+    );
 
-    private DynamoDbEnhancedClient enhancedClient = DynamoDbEnhancedClient.builder()
-            .dynamoDbClient(ddb)
-            .build();
+    private final boolean local;
+    private final DynamoDbEnhancedClient enhancedClient;
+
+    public DynamoDbCache() {
+        String endpoint = System.getenv("DYNAMODB_ENDPOINT");
+        local = "true".equalsIgnoreCase(System.getenv("AWS_SAM_LOCAL"))
+                || (endpoint != null && !endpoint.isBlank());
+        DynamoDbClientBuilder builder = DynamoDbClient.builder();
+        if (local) {
+            if (endpoint == null || endpoint.isBlank()) {
+                endpoint = "http://dynamodb:8000";
+            }
+            builder.endpointOverride(URI.create(endpoint))
+                    .region(Region.US_EAST_1)
+                    .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("local", "local")));
+        }
+        enhancedClient = DynamoDbEnhancedClient.builder().dynamoDbClient(builder.build()).build();
+    }
 
     private <T> DynamoDbTable<T> setTable(Class<T> cacheEntryClass, String tableName) {
-        DynamoDbTable<T> dynamoTable = enhancedClient.table(
-                tableName,
-                TableSchema.fromBean(cacheEntryClass)
-        );
-        createTableIfNotExists(dynamoTable);
-        return dynamoTable;
+        if (local) {
+            DynamoDbTable<T> table = enhancedClient.table(tableName, TableSchema.fromBean(cacheEntryClass));
+            createTableIfNotExists(table);
+            return table;
+        }
+
+        String variable = TABLE_VARIABLES.get(tableName);
+        String deployedName = variable == null ? null : System.getenv(variable);
+        if (deployedName == null || deployedName.isBlank()) {
+            throw new IllegalStateException("Missing DynamoDB table configuration for " + tableName);
+        }
+        return enhancedClient.table(deployedName, TableSchema.fromBean(cacheEntryClass));
     }
 
     private void createTableIfNotExists(DynamoDbTable<?> table) {
