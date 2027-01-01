@@ -111,12 +111,6 @@ Resources:
               Header: Authorization
               ReauthorizeEvery: 0
 
-  ServerlessRestApi:
-    Type: AWS::Serverless::Api
-    Properties:
-      StageName: dev
-      OpenApiVersion: '2.0'
-
   # 2. Authentication endpoints on the separate REST API
   LoginFunction:
      Type: AWS::Serverless::Function
@@ -132,7 +126,7 @@ Resources:
          Login:
            Type: Api
            Properties:
-             RestApiId: !Ref ServerlessRestApi
+             RestApiId: !Ref WalletApi
              Path: /auth/login
              Method: POST
 
@@ -150,7 +144,7 @@ Resources:
          VerifyCode:
            Type: Api
            Properties:
-             RestApiId: !Ref ServerlessRestApi
+             RestApiId: !Ref WalletApi
              Path: /auth/verify
              Method: POST
 
@@ -168,7 +162,7 @@ Resources:
         GetActivateUser:
           Type: Api
           Properties:
-            RestApiId: !Ref ServerlessRestApi
+            RestApiId: !Ref WalletApi
             Path: /activate
             Method: GET
             RequestParameters:
@@ -189,7 +183,7 @@ Resources:
         UpdatePassword:
           Type: Api
           Properties:
-            RestApiId: !Ref ServerlessRestApi
+            RestApiId: !Ref WalletApi
             Path: /updatepassword
             Method: PUT
 
@@ -306,11 +300,11 @@ Resources:
         CreateUser:
           Type: Api
           Properties:
-            RestApiId: !Ref ServerlessRestApi
+            RestApiId: !Ref WalletApi
             Path: /admin/users
             Method: POST
-            #Auth:
-              #Authorizer: JwtTokenAuthorizer
+            Auth:
+              Authorizer: JwtTokenAuthorizer
 
   UpdateUserFunction:
     Type: AWS::Serverless::Function
