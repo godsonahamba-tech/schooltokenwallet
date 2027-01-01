@@ -101,7 +101,8 @@ Resources:
   WalletApi:
     Type: AWS::Serverless::Api
     Properties:
-      StageName: v1
+      StageName: dev
+      OpenApiVersion: '2.0'
       Auth:
         Authorizers:
           JwtTokenAuthorizer:
@@ -295,11 +296,11 @@ Resources:
         CreateUser:
           Type: Api
           Properties:
-            RestApiId: !Ref WalletApi
+            #RestApiId: !Ref WalletApi
             Path: /admin/users
             Method: POST
-            Auth:
-              Authorizer: JwtTokenAuthorizer
+            #Auth:
+              #Authorizer: JwtTokenAuthorizer
 
   UpdateUserFunction:
     Type: AWS::Serverless::Function
